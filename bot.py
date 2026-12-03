@@ -20,7 +20,7 @@ from epub_builder import build_epub
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 DAILY_CHAPTER_CAP = 1000
 STEP_TIMEOUT_SECONDS = 600  # 10 minutes
 
@@ -165,12 +165,6 @@ async def status_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     )
 
 
-async def step_timeout(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    if update and update.effective_message:
-        await update.effective_message.reply_text("⏳ Step timed out after 10 minutes. Command dobara bhejein.")
-    return ConversationHandler.END
-
-
 async def download_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not update.message:
         return ConversationHandler.END
@@ -310,7 +304,7 @@ async def post_shutdown(app: Application) -> None:
 
 
 def main() -> None:
-    if BOT_TOKEN == "YOUR_BOT_TOKEN_HERE":
+    if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN environment variable set karein.")
 
     app = (
@@ -329,11 +323,9 @@ def main() -> None:
         states={
             WAITING_DOWNLOAD_URL: [
                 MessageHandler(filters.TEXT & ~filters.COMMAND, download_receive_url),
-                ConversationHandler.TIMEOUT: [MessageHandler(filters.ALL, step_timeout)],
             ],
             WAITING_LOGIN_LINK: [
                 MessageHandler(filters.TEXT & ~filters.COMMAND, login_receive_link),
-                ConversationHandler.TIMEOUT: [MessageHandler(filters.ALL, step_timeout)],
             ],
         },
         fallbacks=[CommandHandler("cancel", cancel_cmd)],
