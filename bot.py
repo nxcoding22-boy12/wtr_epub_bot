@@ -17,7 +17,10 @@ from telegram.ext import (
 from db import Database
 from epub_builder import build_epub
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+)
 logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
@@ -305,7 +308,7 @@ async def post_shutdown(app: Application) -> None:
 
 def main() -> None:
     if not BOT_TOKEN:
-        raise RuntimeError("BOT_TOKEN environment variable set karein.")
+        raise RuntimeError("BOT_TOKEN environment variable is not set.")
 
     app = (
         Application.builder()
@@ -347,4 +350,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-    
+        
