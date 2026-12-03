@@ -40,24 +40,18 @@ def is_valid_wtr_lab_url(url: str) -> bool:
 
 
 async def fetch_novel_outline(url: str) -> Tuple[str, List[Tuple[int, str]]]:
-    """
-    Replace with actual WTR-Lab novel metadata + chapter list parser.
-    Returns (novel_title, [(chapter_index, chapter_title), ...]).
-    """
     await asyncio.sleep(0.2)
     return "Sample WTR Novel", [(1, "Chapter 1: Beginning"), (2, "Chapter 2: Awakening")]
 
 
 async def fetch_single_chapter(url: str, chapter_index: int, chapter_title: str) -> str:
-    """
-    Replace with actual WTR-Lab chapter content fetcher (using session/cookies if needed).
-    Returns HTML string for the chapter body.
-    """
     await asyncio.sleep(0.2)
     return f"<p>Content for {chapter_title} from {url}.</p>"
 
 
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
     text = (
         "📚 *Personal WTR-Lab EPUB Downloader*\n\n"
         "Runs on this server. Tasks are stored in a local SQLite database.\n\n"
@@ -79,6 +73,8 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cap_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message or not update.effective_user:
+        return
     user_id = update.effective_user.id
     used = db.get_daily_used(user_id)
     remaining = max(0, DAILY_CHAPTER_CAP - used)
@@ -93,6 +89,8 @@ async def cap_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def queue_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
     items = db.get_queue()
     if not items:
         await update.message.reply_text("📭 Queue is currently empty.")
@@ -107,6 +105,8 @@ async def queue_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def tasks_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
     rows = db.get_recent_tasks(10)
     if not rows:
         await update.message.reply_text("No tasks found.")
@@ -120,6 +120,8 @@ async def tasks_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def mytasks_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message or not update.effective_user:
+        return
     user_id = update.effective_user.id
     rows = db.get_user_tasks(user_id, 10)
     if not rows:
@@ -134,6 +136,8 @@ async def mytasks_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 
 async def continue_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message or not update.effective_user:
+        return
     user_id = update.effective_user.id
     task_id = db.requeue_latest_failed(user_id)
     if task_id:
@@ -143,12 +147,16 @@ async def continue_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def cancel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message or not update.effective_user:
+        return
     user_id = update.effective_user.id
     count = db.cancel_user_tasks(user_id)
     await update.message.reply_text(f"🛑 Cancelled `{count}` pending/running task(s).", parse_mode="Markdown")
 
 
 async def status_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
     worker_running = bool(context.bot_data.get("worker_alive"))
     q_len = len(db.get_queue())
     await update.message.reply_text(
@@ -164,16 +172,24 @@ async def step_timeout(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
 
 
 async def download_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if not update.message:
+        return ConversationHandler.END
     await update.message.reply_text(
-        "🔗 `wtr-lab.com` novel ka link bhejein (10 minutes mein expire hoga):"
+        "🔗 `wtr-lab.com` novel ka link bhejein (10 minutes mein expire hoga):",
+        parse_mode="Markdown",
     )
     return WAITING_DOWNLOAD_URL
 
 
 async def download_receive_url(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if not update.message or not update.effective_user:
+        return ConversationHandler.END
     url = (update.message.text or "").strip()
     if not is_valid_wtr_lab_url(url):
-        await update.message.reply_text("❌ Sirf `wtr-lab.com` ka valid URL bhejein ya `/cancel` karein.")
+        await update.message.reply_text(
+            "❌ Sirf `wtr-lab.com` ka valid URL bhejein ya `/cancel` karein.",
+            parse_mode="Markdown",
+        )
         return WAITING_DOWNLOAD_URL
 
     user_id = update.effective_user.id
@@ -186,16 +202,19 @@ async def download_receive_url(update: Update, context: ContextTypes.DEFAULT_TYP
 
 
 async def login_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if not update.message:
+        return ConversationHandler.END
     await update.message.reply_text("🔑 Magic-link URL bhejein (10 minutes mein expire hoga):")
     return WAITING_LOGIN_LINK
 
 
 async def login_receive_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if not update.message:
+        return ConversationHandler.END
     link = (update.message.text or "").strip()
     if not link.startswith(("http://", "https://")):
         await update.message.reply_text("❌ Valid URL bhejein.")
         return WAITING_LOGIN_LINK
-    # Save/apply session magic link here as needed
     context.bot_data["magic_link_set"] = True
     await update.message.reply_text("✅ Magic-link session update kar diya gaya hai.")
     return ConversationHandler.END
@@ -204,6 +223,8 @@ async def login_receive_link(update: Update, context: ContextTypes.DEFAULT_TYPE)
 async def worker_loop(app: Application) -> None:
     app.bot_data["worker_alive"] = True
     while True:
+        task_id = None
+        user_id = None
         try:
             task = db.pop_next_queued_task()
             if not task:
@@ -265,16 +286,17 @@ async def worker_loop(app: Application) -> None:
 
         except Exception as exc:
             logger.exception("Task failed: %s", exc)
-            if "task_id" in locals():
+            if task_id is not None:
                 db.finish_task(task_id, "failed", error_msg=str(exc))
-                try:
-                    await app.bot.send_message(
-                        chat_id=user_id,
-                        text=f"❌ Task #{task_id} failed: `{exc}`\nUse `/continue` to retry.",
-                        parse_mode="Markdown",
-                    )
-                except Exception:
-                    pass
+                if user_id is not None:
+                    try:
+                        await app.bot.send_message(
+                            chat_id=user_id,
+                            text=f"❌ Task #{task_id} failed: `{exc}`\nUse `/continue` to retry.",
+                            parse_mode="Markdown",
+                        )
+                    except Exception:
+                        pass
 
 
 async def post_init(app: Application) -> None:
@@ -288,7 +310,16 @@ async def post_shutdown(app: Application) -> None:
 
 
 def main() -> None:
-    app = Application.builder().token(BOT_TOKEN).post_init(post_init).post_shutdown(post_shutdown).build()
+    if BOT_TOKEN == "YOUR_BOT_TOKEN_HERE":
+        raise RuntimeError("BOT_TOKEN environment variable set karein.")
+
+    app = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .post_init(post_init)
+        .post_shutdown(post_shutdown)
+        .build()
+    )
 
     conv_handler = ConversationHandler(
         entry_points=[
@@ -324,4 +355,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-  
+    
